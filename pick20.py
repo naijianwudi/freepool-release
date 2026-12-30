@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 63  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 64  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -214,7 +214,7 @@ MOBILE_SOURCES = {"proxy-pool", "komeiji6", "mahdibland", "monosans", "lemonnova
 UDP_TYPES = {"vless", "vmess", "hysteria2", "hysteria", "tuic", "trojan", "ss", "anytls"}
 CAND_CAP = 1500 if BIG else 400  # v60 大池首筛扩候选
 PER_SOURCE_CAP = 150 if MOBILE else 100000
-DELAY_TIMEOUT = 2500  # v46: 3000->2500
+DELAY_TIMEOUT = 5000  # v64 质量优先慢筛
 DELAY_THREADS = 64  # v46: 日常48->64
 API = "http://127.0.0.1:19090"
 
@@ -1282,12 +1282,12 @@ def main():
                     return None  # v60 0/1ms假低延迟剔除
                 real = int(statistics.median(samples + [d]))
                 if len(samples) == 1:
-                    real += 2000  # 只通一个目标, 沉底
+                    return None  # v64 质量优先: 只通一个目标剔除
                 q["_real_ms"] = real
                 return (real, q)
             with concurrent.futures.ThreadPoolExecutor(20) as _ex:
-                _checked = [r for r in _ex.map(_real_check, results[:20]) if r]  # v51: 封顶20保耗时
-            _dropped = len(results[:20]) - len(_checked)
+                _checked = [r for r in _ex.map(_real_check, results[:60]) if r]  # v64 复测60个慢筛
+            _dropped = len(results[:60]) - len(_checked)
             if _checked:
                 results = sorted(_checked, key=lambda x: x[0])  # v59 纯真实延迟排序
             print(f"[计时] 最终真实复测 {time.time()-_t_real:.1f}秒 剔除假低延迟{_dropped}个, "
@@ -1297,6 +1297,8 @@ def main():
         picked, per, dom_per, exit_per, src_per = [], {}, {}, {}, {}
         _exit_dedup = [0]
         for d, p in results:
+            if d >= 9000 or not p.get("_tg"):
+                continue  # v64 只留真能用+TG通, 超时/失败一律剔除
             region = p.get("_cc") or next((k for k in KEEP if k in p["name"]), "?")
             if per.get(region, 0) >= 10 and not p.get('_res'):
                 continue  # 住宅豁免地区上限保活

@@ -1,11 +1,11 @@
 {
-  "version": 63,
-  "changelog": "v63 重新选池 新源lemonnova/proxifly 强制刷新",
+  "version": 64,
+  "changelog": "v64 质量优先慢筛 只留TG通真能用",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@f4c6015d83494ab8525446dd46151ce179252711/pick20.py",
-      "sha256": "a2a5a9ec1e067069295b19ae8d0cc381fa77cbcffd55edcac2817c74f2830ff7"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "ffdb5417c6e4b617f5d94b248284902410405c1d3ac01188d2116573ea74f195"
     }
   ]
 }
