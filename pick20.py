@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 56  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 57  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -15,7 +15,10 @@ UPDATE_ALLOWED_EXT = {".py", ".sh", ".bat", ".txt"}
 
 def _update_fetch(url, timeout=5, max_bytes=2_000_000):
     # v46: 分块读+截止线, 防慢速滴流拖住启动(socket超时管不住滴流)
-    req = urllib.request.Request(url, headers={"User-Agent": "freepool-updater"})
+    _headers = {"User-Agent": "freepool-updater"}
+    if "api.github.com" in url:
+        _headers["Accept"] = "application/vnd.github.raw+json"
+    req = urllib.request.Request(url, headers=_headers)
     _deadline = time.time() + timeout
     chunks, total = [], 0
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -40,6 +43,9 @@ def _looks_like_challenge(data):
 def _mirror_urls(url):
     """v49: raw.githubusercontent.com 有的网络直连被拒, 自动生成备用镜像地址。"""
     urls = [url]
+    _api = re.match(r"https://cdn\.jsdelivr\.net/gh/([^/]+)/([^/@]+)@main/(.+)", url)
+    if _api:  # v57: 分支镜像缓存最长12小时, 先试无缓存的GitHub API
+        urls.insert(0, f"https://api.github.com/repos/{_api.group(1)}/{_api.group(2)}/contents/{_api.group(3)}")
     m = re.match(r"https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)", url)
     if m:
         user, repo, branch, path = m.groups()

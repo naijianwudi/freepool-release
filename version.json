@@ -1,11 +1,11 @@
 {
-  "version": 56,
-  "changelog": "v56 monosans新源+单源上限+住宅近失池",
+  "version": 57,
+  "changelog": "v57 更新先试无缓存GitHub接口绕分支缓存",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@98149dfdccdf3e95d2b176b990f6b9deaa4432c1/pick20.py",
-      "sha256": "f1b6938c892abc3844ab3fbcd1128c860edf6a7214596d538cdd90dd61e50a67"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "7654b08eeeffba56a84481815cde2cb5f055ba9ec0a416579fcf58c42603f96d"
     }
   ]
 }
