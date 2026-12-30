@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 52  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 53  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -45,25 +45,28 @@ def _mirror_urls(url):
         user, repo, branch, path = m.groups()
         urls.append(f"https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/{path}")
         urls.append(f"https://cdn.statically.io/gh/{user}/{repo}/{branch}/{path}")
+        urls.append(f"https://ghproxy.net/https://raw.githubusercontent.com/{user}/{repo}/{branch}/{path}")
     m2 = re.match(r"https://cdn\.jsdelivr\.net/gh/([^/]+)/([^/@]+)@([^/]+)/(.+)", url)
     if m2:
         user, repo, branch, path = m2.groups()
         urls.append(f"https://cdn.statically.io/gh/{user}/{repo}/{branch}/{path}")
         urls.append(f"https://raw.githubusercontent.com/{user}/{repo}/{branch}/{path}")
+        urls.append(f"https://ghproxy.net/https://raw.githubusercontent.com/{user}/{repo}/{branch}/{path}")
     return urls
 
 def _fetch_any(fetcher, url, timeout):
     """依次试原地址和备用镜像, 哪个拉到用哪个。"""
     last = None
-    for u in _mirror_urls(url):
-        try:
-            data = fetcher(u, timeout=timeout)
-            if _looks_like_challenge(data):
-                last = Exception("JS验证页")
-                continue
-            return data
-        except Exception as e:
-            last = e
+    for _round in range(2):  # v53: 镜像逐个试, 一轮全挂再重试一轮(握手超时常是瞬时)
+        for u in _mirror_urls(url):
+            try:
+                data = fetcher(u, timeout=max(timeout, 8))
+                if _looks_like_challenge(data):
+                    last = Exception("JS验证页")
+                    continue
+                return data
+            except Exception as e:
+                last = e
     raise last or Exception("拉不到")
 
 def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
