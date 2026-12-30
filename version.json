@@ -1,11 +1,11 @@
 {
-  "version": 57,
-  "changelog": "v57 更新先试无缓存GitHub接口绕分支缓存",
+  "version": 58,
+  "changelog": "v58 自同步回下载目录防旧版覆盖循环",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@581910139aacc26f88096fa2c4965559e3117d81/pick20.py",
-      "sha256": "7654b08eeeffba56a84481815cde2cb5f055ba9ec0a416579fcf58c42603f96d"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "6cd86bb32ed960115c998d6e597976d82ba82556e5c9c23a8a24beca36d44e16"
     }
   ]
 }

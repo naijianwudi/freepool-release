@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 57  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 58  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -503,6 +503,20 @@ def config_health_check(path="config.ini"):
 def main():
     _t_start = time.time()
     print(f"freepool v{VERSION} 模式={'大池子BIG' if BIG else '日常'} 手机={MOBILE}")
+    # v58 自同步: 把新版pick20同步回下载目录, 防一键脚本拿旧版覆盖运行目录循环降级
+    try:
+        _dl_dir = os.path.expanduser("~/storage/downloads/freepool-pack")
+        _dl_pick = os.path.join(_dl_dir, "pick20.py")
+        if os.path.isdir(_dl_dir) and os.path.exists("pick20.py"):
+            _dl_ver = 0
+            if os.path.exists(_dl_pick):
+                _m = re.search(rb"^VERSION\s*=\s*(\d+)", open(_dl_pick, "rb").read(), re.M)
+                _dl_ver = int(_m.group(1)) if _m else 0
+            if _dl_ver < VERSION:
+                shutil.copy2("pick20.py", _dl_pick)
+                print(f"已把 v{VERSION} 同步回下载目录(原 v{_dl_ver}), 防旧版覆盖循环")
+    except Exception:
+        pass
     config_health_check()  # v48: 跑前体检, 只提醒不阻塞
     _t_upd = time.time()
     try:
