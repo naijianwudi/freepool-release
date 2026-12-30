@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 48  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 49  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -36,6 +36,35 @@ def _looks_like_challenge(data):
     return ("aes.js" in head or "<html" in head or "<!doctype" in head
             or "javascript" in head and "enable" in head)
 
+def _mirror_urls(url):
+    """v49: raw.githubusercontent.com 有的网络直连被拒, 自动生成备用镜像地址。"""
+    urls = [url]
+    m = re.match(r"https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)", url)
+    if m:
+        user, repo, branch, path = m.groups()
+        urls.append(f"https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/{path}")
+        urls.append(f"https://cdn.statically.io/gh/{user}/{repo}/{branch}/{path}")
+    m2 = re.match(r"https://cdn\.jsdelivr\.net/gh/([^/]+)/([^/@]+)@([^/]+)/(.+)", url)
+    if m2:
+        user, repo, branch, path = m2.groups()
+        urls.append(f"https://cdn.statically.io/gh/{user}/{repo}/{branch}/{path}")
+        urls.append(f"https://raw.githubusercontent.com/{user}/{repo}/{branch}/{path}")
+    return urls
+
+def _fetch_any(fetcher, url, timeout):
+    """依次试原地址和备用镜像, 哪个拉到用哪个。"""
+    last = None
+    for u in _mirror_urls(url):
+        try:
+            data = fetcher(u, timeout=timeout)
+            if _looks_like_challenge(data):
+                last = Exception("JS验证页")
+                continue
+            return data
+        except Exception as e:
+            last = e
+    raise last or Exception("拉不到")
+
 def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
     """启动云更新。返回 dict(status, ...)。任何失败都跳过, 绝不卡死主流程。
     status: disabled/no_url/skip/latest/updated/failed
@@ -60,7 +89,7 @@ def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
         print("云更新: config.ini 未填 update_url, 跳过(填 Gist raw 的 version.json 地址即可开启; 小站有JS验证, 脚本直连拉不到, 不能填小站地址)")
         return {"status": "no_url"}
     try:
-        raw = fetcher(update_url, timeout=5)
+        raw = _fetch_any(fetcher, update_url, timeout=5)  # v49: 原地址拉不到自动切镜像
     except Exception as e:
         print(f"云更新: 检查失败({e}), 跳过, 继续正常跑")
         return {"status": "skip", "reason": f"fetch_failed:{e}"}
@@ -91,7 +120,7 @@ def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
             return {"status": "failed", "reason": f"bad_path:{path}"}
         url = urllib.parse.urljoin(update_url, str(item.get("url", "")))
         try:
-            data = fetcher(url, timeout=10)
+            data = _fetch_any(fetcher, url, timeout=10)  # v49: 下载也走镜像备用
         except Exception as e:
             print(f"云更新: 下载 {path} 失败({e}), 整批放弃, 继续用 v{VERSION} 跑")
             return {"status": "failed", "reason": f"download_failed:{path}"}
@@ -419,8 +448,9 @@ def config_health_check(path="config.ini"):
     if url:
         if "naijiangnb" in url:
             issues.append("[update] update_url 填的是小站地址, 有JS验证拉不到, 应填 Gist raw 地址")
-        elif "gist.githubusercontent.com" not in url or not url.endswith("version.json"):
-            issues.append("[update] update_url 应是 gist.githubusercontent.com 的 version.json 地址")
+        elif not url.endswith("version.json") or not any(h in url for h in
+                ("gist.githubusercontent.com", "raw.githubusercontent.com", "cdn.jsdelivr.net", "cdn.statically.io")):
+            issues.append("[update] update_url 应是发布渠道的 version.json 地址")
         if "token" in url.lower() or "ghp_" in url:
             issues.append("[update] update_url 里不要带 token")
     carrier = values.get(("network", "carrier"), "")
