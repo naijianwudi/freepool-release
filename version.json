@@ -1,0 +1,11 @@
+{
+  "version": 48,
+  "changelog": "v48 历史真通率排候选/源配额滚动/质量变差不覆盖/配置体检",
+  "files": [
+    {
+      "path": "pick20.py",
+      "url": "https://raw.githubusercontent.com/naijianwudi/freepool-release/main/pick20.py",
+      "sha256": "61452f695e2d11d5123d81c094d9278cf776210551e3a29175ca845e15c4cd29"
+    }
+  ]
+}
