@@ -1,11 +1,11 @@
 {
-  "version": 59,
-  "changelog": "v59 极速版 只保留快速+TG 按真实延迟排序",
+  "version": 60,
+  "changelog": "v60 大池首筛+小池沉淀复用+假低延迟剔除",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@27149fe2e109acfb6216bcb32008d9511ca0a1fe/pick20.py",
-      "sha256": "11eb7c4ae1b9886d9fd1a9774de4f0c907e1f2af2be505061db17b19dcd9cff9"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "a0b7f900d528ba4da3694802a6a9d61c2d68047fcbda8382e0e234d4eb2579dc"
     }
   ]
 }

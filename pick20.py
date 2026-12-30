@@ -5,11 +5,11 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 59  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 60  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
-                   "run_quality.json", "fetch_fails.json", "run_history.json",
+                   "run_quality.json", "fetch_fails.json", "run_history.json", "small_pool.json",
                    "free20.yaml", "free20.prev.yaml", "claude_sticky.json"}
 UPDATE_ALLOWED_EXT = {".py", ".sh", ".bat", ".txt"}
 
@@ -210,7 +210,7 @@ MOBILE = os.environ.get("MOBILE") == "1"
 BIG = os.environ.get("BIG") == "1" or "--big" in sys.argv  # v39 大池子深度模式, 日常不变
 MOBILE_SOURCES = {"proxy-pool", "komeiji6", "radar", "mahdibland", "looomix-light", "zhuhai", "monosans"}  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
 UDP_TYPES = {"vless", "vmess", "hysteria2", "hysteria", "tuic", "trojan", "ss", "anytls"}
-CAND_CAP = 1500 if BIG else 260  # v55
+CAND_CAP = 1500 if BIG else 400  # v60 大池首筛扩候选
 PER_SOURCE_CAP = 150 if MOBILE else 100000
 DELAY_TIMEOUT = 2500  # v46: 3000->2500
 DELAY_THREADS = 64  # v46: 日常48->64
@@ -524,12 +524,26 @@ def main():
     except Exception as _e:  # 更新检查任何意外都不许拖垮主流程
         print(f"云更新: 检查异常({_e}), 跳过, 继续正常跑")
     print(f"[计时] 云更新检查 {time.time()-_t_upd:.1f}秒")
-    print("目标: 总耗时45-60秒 真通>=12 真住宅>=2(双源确认, 宁缺毋滥) TG组>=6 最好延迟<700ms")
+    print("目标: 极速版 真通>=12 TG组>=6 最好延迟越低越好 小池沉淀复用")
     _args = [a for a in sys.argv[1:] if a != "--big"]
     mihomo = _args[0] if _args else ("./mihomo.exe" if os.name == "nt" else "./mihomo")
     seen, cands = set(), []
-    # v27-6: 上轮存活节点优先复测
+    # v60 小池沉淀: 上轮延迟好的节点集合优先复测, 只跑小池+少量新源补充
     prev_keys = set()
+    try:
+        _sp = json.load(open("small_pool.json", encoding="utf-8"))
+        _sp = [e for e in _sp if time.time() - e.get("ts", 0) < 3 * 86400][:60]
+        for e in _sp:
+            q = dict(e["proxy"]); q["_prev"] = True; q["_src"] = "small_pool"
+            k = (q.get("type"), q.get("server"), q.get("port"),
+                 q.get("uuid") or q.get("password") or q.get("cipher"))
+            if k not in seen:
+                seen.add(k); prev_keys.add(k); cands.append(q)
+        if _sp:
+            print(f"小池沉淀 {len(_sp)} 个好节点, 优先复测")
+    except Exception:
+        pass
+    # v27-6: 上轮存活节点优先复测
     try:
         for q in json.load(open("last_alive.json", encoding="utf-8"))[:20]:  # v35封顶20
             q = dict(q); q["_prev"] = True
@@ -1242,6 +1256,8 @@ def main():
                 q["_real_ok"] = len(samples)
                 if not samples:
                     return None
+                if d < 10 and len(samples) < 2:
+                    return None  # v60 0/1ms假低延迟剔除
                 real = int(statistics.median(samples + [d]))
                 if len(samples) == 1:
                     real += 2000  # 只通一个目标, 沉底
@@ -1402,6 +1418,13 @@ def main():
             pass
         open("free20.yaml", "w", encoding="utf-8").write(
             yaml.safe_dump(out, allow_unicode=True, sort_keys=False))
+        try:  # v60 沉淀小池: 本轮真实延迟<1000的好节点存下轮优先复用
+            _sp_out = [{"proxy": p, "delay": d, "ts": time.time()}
+                       for (d, _), p in zip(picked, out_proxies) if d < 1000]
+            json.dump(_sp_out[:60], open("small_pool.json", "w", encoding="utf-8"), ensure_ascii=False)
+            print(f"小池沉淀已存 {len(_sp_out[:60])} 个好节点, 下轮优先复用")
+        except Exception:
+            pass
         json.dump([{"name": p["name"], "delay": d} for d, p in picked],
                   open("report.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print(f"[计时] 去重分组写yaml {time.time()-_t_pick:.1f}秒")
