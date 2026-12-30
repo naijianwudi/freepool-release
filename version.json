@@ -1,11 +1,11 @@
 {
-  "version": 51,
-  "changelog": "v51 修JS验证页误判(源码自触发)+总耗时封顶",
+  "version": 52,
+  "changelog": "v52 Muse专用粘性出口组+真通二次验证",
   "files": [
     {
       "path": "pick20.py",
       "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
-      "sha256": "b5df5e537a46b8c6864645e21bdeaa18075ae31d77614c4eb274aca49207f7d1"
+      "sha256": "cd293351f5d55838cf741fe1e462f6075d4f8f029aaac91fd63837d634ef906c"
     }
   ]
 }

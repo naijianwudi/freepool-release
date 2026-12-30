@@ -5,12 +5,12 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 51  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 52  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
                    "run_quality.json", "fetch_fails.json", "run_history.json",
-                   "free20.yaml", "free20.prev.yaml"}
+                   "free20.yaml", "free20.prev.yaml", "claude_sticky.json"}
 UPDATE_ALLOWED_EXT = {".py", ".sh", ".bat", ".txt"}
 
 def _update_fetch(url, timeout=5, max_bytes=2_000_000):
@@ -800,6 +800,18 @@ def main():
                 for r in _ex.map(_check_true, _pool):
                     if r:
                         verified.append(r)
+            if len(verified) < 12 and not BIG:
+                _have_ids = {id(q) for _, q in verified}
+                _retry = [(d, q) for d, q in _pool if id(q) not in _have_ids][:60]
+                def _check_true2(item):
+                    d, q = item
+                    dl = _delay_api(q, "https://www.google.com/generate_204", 4000)
+                    return (dl, q) if dl else None
+                with concurrent.futures.ThreadPoolExecutor(24) as _ex:
+                    _more = [r for r in _ex.map(_check_true2, _retry) if r]
+                if _more:
+                    verified.extend(_more)
+                    print(f"真通二次验证(换google目标)多捞 {len(_more)} 个")
             print(f"[计时] 真通验证 {time.time()-_t_verify:.1f}秒, 真通{len(verified)}个")
             if BIG and len(verified) < 5 and len(_pool) >= 50:
                 print(f"⚠️ 大池子并发真通异常(仅{len(verified)}), 降级串行逐个验证前50兜底")
@@ -817,11 +829,16 @@ def main():
             verified.sort(key=lambda x: (0 if x[1].get("_res_prev") else 1, x[0]))  # v46: 上轮真住宅优先查TG/判定
             def _check_tg(item):
                 d, q = item
-                dl = _delay_api(q, "https://t.me/", 5000)
+                dl = _delay_api(q, "https://t.me/", 3500)  # v52: 5->3.5秒保耗时
                 q["_tg"] = bool(dl); q["_tg_ms"] = dl or 99999
                 return item
+            _tg_items = verified[:24] + [it for it in verified[24:] if it[1].get("_res_prev")]
+            _tg_ids = {id(q) for _, q in _tg_items}
             with concurrent.futures.ThreadPoolExecutor(16) as _ex:
-                verified = list(_ex.map(_check_tg, verified))
+                _tg_done = {id(q): (d, q) for d, q in _ex.map(_check_tg, _tg_items)}
+            verified = [_tg_done.get(id(q), (d, q)) for d, q in verified]
+            for _d, _q in verified:
+                _q.setdefault("_tg", False); _q.setdefault("_tg_ms", 99999)
             # v44: 纯净度查出口IP + 双源严格判定(judge_residential), 缓存按出口IP
             # 存双查依据, 旧格式缓存(按入口域名/无依据)一律失效重查
             try:
@@ -1208,6 +1225,11 @@ def main():
             if len(picked) == 30:
                 break
         out_proxies, tg_list, res_list, unk_list, res_detail = [], [], [], [], []
+        _claude_cands = []  # v52: Muse专用候选(稳定安全粘性出口)
+        try:
+            _claude_prev = json.load(open("claude_sticky.json", encoding="utf-8"))
+        except Exception:
+            _claude_prev = {}
         # v44: 先定兜底名单, 兜底节点名字里明说, 不冒充住宅
         _picked_res_true = sum(1 for _, p in picked if p.get("_res"))
         _fallback_ids = set()
@@ -1238,6 +1260,10 @@ def main():
             _proto = str(p.get("type", "")).upper()
             p["name"] = f"{_flag} {_region} {_proto} {d}ms" + (f" {tag}" if tag else "") + f" #{i:02d}"
             out_proxies.append(p)
+            _claude_cands.append({"name": p["name"], "exit": _exit_ip, "res": res,
+                                  "delay": d, "vol": p.get("_vol", 0),
+                                  "hist": hist_score(p),
+                                  "key": f"{p.get('type')}|{p.get('server')}|{p.get('port')}"})
             print(p["name"], p.get("type"), f"TG✓{tg_ms}ms" if tg else "")
             if tg and tg_ms < 3000 and not old_flag:
                 tg_list.append((tg_ms, p["name"]))
@@ -1265,6 +1291,23 @@ def main():
                 print(f"    {_e2}")
         # v22: 任何组为空兜底放全部真通节点, 绝不生成空组(全http/socks5时自动最快曾空组报错)
         auto_names = [p["name"] for p in out_proxies if " 旧" not in p["name"]] or all_names
+        # v52 Muse专用: 粘性出口, 上轮同一出口还在就继续用, 失效才换; select组不自动跳IP防风控
+        def _claude_score(c):
+            return ((0 if c["exit"] and c["exit"] == _claude_prev.get("exit") else 1),
+                    0 if c["res"] else (1 if c["res"] is None else 2),
+                    -c["hist"], c["vol"], c["delay"])
+        _claude_sorted = sorted(_claude_cands, key=_claude_score)
+        claude_names = [c["name"] for c in _claude_sorted] or all_names
+        if _claude_sorted:
+            _pick = _claude_sorted[0]
+            try:
+                json.dump({"exit": _pick["exit"], "key": _pick["key"], "name": _pick["name"],
+                           "ts": time.time()}, open("claude_sticky.json", "w", encoding="utf-8"),
+                          ensure_ascii=False)
+            except Exception:
+                pass
+            print(f"Muse专用: {_pick['name']} 出口{_pick['exit'] or '未知'}"
+                  + ("(沿用上轮出口, 不换IP)" if _pick["exit"] and _pick["exit"] == _claude_prev.get("exit") else "(新选, 之后粘性沿用)"))
         # v33: 自动最快至少5个(全部真通按评分序, url-test自动选最快)
         tg_names = tg_names or all_names
         res_names = res_names or all_names
@@ -1275,7 +1318,8 @@ def main():
                "proxies": out_proxies,
                "proxy-groups": [
                    {"name": "🚀 节点选择", "type": "select",
-                    "proxies": ["⚡ 自动最快", "🏠 住宅纯净", "✈️ TG可用", "♻️ 故障转移"] + [p["name"] for p in out_proxies]},
+                    "proxies": ["🤖 Muse专用", "⚡ 自动最快", "🏠 住宅纯净", "✈️ TG可用", "♻️ 故障转移"] + [p["name"] for p in out_proxies]},
+                   {"name": "🤖 Muse专用", "type": "select", "proxies": claude_names},
                    {"name": "⚡ 自动最快", "type": "url-test", "url": TEST_URL,
                     "interval": 60, "tolerance": 50, "lazy": False,
                     "proxies": auto_names},
@@ -1285,8 +1329,8 @@ def main():
                     "interval": 120, "tolerance": 100, "lazy": False, "proxies": tg_names},
                    {"name": "🏠 住宅纯净", "type": "url-test", "url": TEST_URL,
                     "interval": 120, "tolerance": 100, "lazy": True, "proxies": res_names}],
-               "rules": ["DOMAIN-SUFFIX,claude.ai,🏠 住宅纯净",
-                         "DOMAIN-SUFFIX,anthropic.com,🏠 住宅纯净",
+               "rules": ["DOMAIN-SUFFIX,claude.ai,🤖 Muse专用",
+                         "DOMAIN-SUFFIX,anthropic.com,🤖 Muse专用",
                          "DOMAIN-SUFFIX,telegram.org,✈️ TG可用",
                          "DOMAIN-SUFFIX,t.me,✈️ TG可用",
                          "DOMAIN-SUFFIX,cn,DIRECT", "MATCH,🚀 节点选择"]}
