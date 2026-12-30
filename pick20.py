@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 58  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 59  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -1011,7 +1011,7 @@ def main():
             def _res_count():
                 return len({q.get("_exit") or id(q) for _, q in verified if q.get("_res")})
             _res_now = _res_count()  # 按不同出口IP数住宅, 防同出口凑数被去重打回
-            if _res_now < 2:
+            if False:  # v59 极速版去掉住宅扩搜
                 _t_expand = time.time()
                 _deadline = _t_expand + (60 if BIG else 14)  # v55: 扩搜10->14秒
                 if not BIG:
@@ -1251,7 +1251,7 @@ def main():
                 _checked = [r for r in _ex.map(_real_check, results[:20]) if r]  # v51: 封顶20保耗时
             _dropped = len(results[:20]) - len(_checked)
             if _checked:
-                results = sorted(_checked, key=lambda x: score_node(x[0], x[1]))
+                results = sorted(_checked, key=lambda x: x[0])  # v59 纯真实延迟排序
             print(f"[计时] 最终真实复测 {time.time()-_t_real:.1f}秒 剔除假低延迟{_dropped}个, "
                   f"按真实延迟排序, 最好{results[0][0] if results else '-'}ms")
         _t_pick = time.time()
@@ -1303,8 +1303,7 @@ def main():
                       "_res_reason", "_asn", "_ev1", "_ev2", "_bw_ms", "_vol", "_site_ms",
                       "_res_prev", "_exit_prev", "_res_ts", "_info", "_real_ms", "_real_ok"):  # v46: 内部字段不进yaml
                 p.pop(k, None)
-            tag = ("住宅✓" if res else ("机房" if res is False else "未验证住宅")) \
-                + (" 兜底" if _is_fallback else "") + (" 旧" if old_flag else "")
+            tag = ("旧" if old_flag else "")  # v59 极速版不标住宅/机房
             # v26 UI: 节点名统一 国旗+地区+协议+延迟, 清理乱码/源编号
             _REG = [("🇭🇰", "香港", ("香港", "HK", "Hong Kong")), ("🇯🇵", "日本", ("日本", "JP", "Japan")),
                     ("🇹🇼", "台湾", ("台湾", "TW", "Taiwan")), ("🇰🇷", "韩国", ("韩国", "KR", "Korea")),
@@ -1378,14 +1377,13 @@ def main():
         except Exception:
             pass
         print(f"出口去重剔除 {_exit_dedup[0]} 个")
-        print(f"分组数量: 全部{len(all_names)} 自动最快{len(auto_names)} 住宅纯净{len(res_names)} TG{len(tg_names)}")
+        print(f"分组数量: 全部{len(all_names)} 自动最快{len(auto_names)} TG{len(tg_names)}")
         out = {"mixed-port": 7890, "allow-lan": False, "mode": "rule", "log-level": "warning",
                "ipv6": True, "unified-delay": True, "tcp-concurrent": True,
                "proxies": out_proxies,
                "proxy-groups": [
                    {"name": "🚀 节点选择", "type": "select",
-                    "proxies": ["🤖 Muse专用", "⚡ 自动最快", "🏠 住宅纯净", "✈️ TG可用", "♻️ 故障转移"] + [p["name"] for p in out_proxies]},
-                   {"name": "🤖 Muse专用", "type": "select", "proxies": claude_names},
+                    "proxies": ["⚡ 自动最快", "✈️ TG可用", "♻️ 故障转移"] + [p["name"] for p in out_proxies]},
                    {"name": "⚡ 自动最快", "type": "url-test", "url": TEST_URL,
                     "interval": 60, "tolerance": 50, "lazy": False,
                     "proxies": auto_names},
@@ -1393,11 +1391,8 @@ def main():
                     "interval": 30, "lazy": False, "proxies": [p["name"] for p in out_proxies]},
                    {"name": "✈️ TG可用", "type": "url-test", "url": "https://t.me/",
                     "interval": 120, "tolerance": 100, "lazy": False, "proxies": tg_names},
-                   {"name": "🏠 住宅纯净", "type": "url-test", "url": TEST_URL,
-                    "interval": 120, "tolerance": 100, "lazy": True, "proxies": res_names}],
-               "rules": ["DOMAIN-SUFFIX,claude.ai,🤖 Muse专用",
-                         "DOMAIN-SUFFIX,anthropic.com,🤖 Muse专用",
-                         "DOMAIN-SUFFIX,telegram.org,✈️ TG可用",
+                   ],
+               "rules": ["DOMAIN-SUFFIX,telegram.org,✈️ TG可用",
                          "DOMAIN-SUFFIX,t.me,✈️ TG可用",
                          "DOMAIN-SUFFIX,cn,DIRECT", "MATCH,🚀 节点选择"]}
         try:  # v48: 写新yaml前先把旧的备份成prev(此前是写完才复制, 备份的是新版)
@@ -1410,7 +1405,7 @@ def main():
         json.dump([{"name": p["name"], "delay": d} for d, p in picked],
                   open("report.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print(f"[计时] 去重分组写yaml {time.time()-_t_pick:.1f}秒")
-        print("健康检查: 自动最快60秒容差50/故障转移30秒/TG120秒容差100/住宅120秒容差100懒测")
+        print("健康检查: 自动最快60秒容差50/故障转移30秒/TG120秒容差100")
         print(f"已生成 free20.yaml [计时] 总耗时{time.time()-_t_start:.1f}秒")
         # v37 质量趋势小报
         _best = picked[0][0] if picked else 0
