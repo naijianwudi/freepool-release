@@ -1,11 +1,11 @@
 {
-  "version": 61,
-  "changelog": "v61 测速目标多路兜底+回滚误伤修复",
+  "version": 62,
+  "changelog": "v62 测速目标换t.me可达目标+0ms沉底",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@84655b53dd92c09215ae25598ed124012a092353/pick20.py",
-      "sha256": "b0a9ddc3ce7fca705816ae585d9efb46dd322cc443eb49794a40d874ae073360"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "263552f8340d6d441ef4d5ad5d53400de6a4e5ab0b087c5363b47e84e054b0a8"
     }
   ]
 }

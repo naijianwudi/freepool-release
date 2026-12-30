@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 61  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 62  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -762,14 +762,14 @@ def main():
         def delay(p, timeout_ms=DELAY_TIMEOUT):
             q = urllib.parse.quote(p["name"], safe="")
             # v61 测速目标多路兜底: https目标被挡时换http/cloudflare, 防全失败误判
-            for _tu in (TEST_URL, "http://www.gstatic.com/generate_204",
-                        "https://cp.cloudflare.com/generate_204"):
+            for _tu in (TEST_URL, "https://t.me/", "https://telegram.org/",
+                        "http://www.gstatic.com/generate_204"):  # v62 t.me实测可达作测速目标
                 u = f"{API}/proxies/{q}/delay?url={urllib.parse.quote(_tu, safe='')}&timeout={timeout_ms}"
                 try:
                     with urllib.request.urlopen(u, timeout=timeout_ms / 1000 + 1.5) as r:
                         _d = json.load(r).get("delay")
-                        if _d:
-                            return p, _d
+                        if _d and _d >= 5:
+                            return p, _d  # v62 0ms假低延迟不收
                 except Exception as e:
                     if len(errors) < 5:
                         errors.append(f"{p['name']}: {e}")
@@ -802,7 +802,8 @@ def main():
                 t0 = time.time()
                 try:
                     with socket.create_connection((str(p["server"]), int(p["port"])), timeout=4):
-                        return p, int((time.time()-t0)*1000)
+                        _ms = int((time.time()-t0)*1000)
+                        return p, (_ms if _ms >= 5 else 9999)  # v62 0ms沉底不排前
                 except Exception:
                     return p, None
             with concurrent.futures.ThreadPoolExecutor(60) as ex:
@@ -864,7 +865,7 @@ def main():
                 d, q = item
                 dl = _delay_api(q, "https://www.gstatic.com/generate_204", 3500)
                 if not dl:
-                    dl = _delay_api(q, "http://www.gstatic.com/generate_204", 3500)  # v61 兜底目标
+                    dl = _delay_api(q, "https://t.me/", 3500)  # v62 可达目标兜底
                 if not dl and q.get("_prev"):
                     dl = _delay_api(q, "https://cp.cloudflare.com/generate_204", 3500)
                 return (dl or d, q) if dl else None
