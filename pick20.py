@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 54  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 55  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -203,7 +203,7 @@ MOBILE = os.environ.get("MOBILE") == "1"
 BIG = os.environ.get("BIG") == "1" or "--big" in sys.argv  # v39 大池子深度模式, 日常不变
 MOBILE_SOURCES = {"proxy-pool", "komeiji6", "radar", "mahdibland", "looomix-light", "zhuhai"}  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
 UDP_TYPES = {"vless", "vmess", "hysteria2", "hysteria", "tuic", "trojan", "ss", "anytls"}
-CAND_CAP = 1500 if BIG else 200
+CAND_CAP = 1500 if BIG else 260  # v55
 PER_SOURCE_CAP = 150 if MOBILE else 100000
 DELAY_TIMEOUT = 2500  # v46: 3000->2500
 DELAY_THREADS = 64  # v46: 日常48->64
@@ -212,7 +212,7 @@ API = "http://127.0.0.1:19090"
 MIRRORS = ["https://gh-proxy.com/", "https://ghfast.top/", "https://mirror.ghproxy.com/"]
 
 # v27: 源基础配额(按历史产出: proxy-pool/komeiji6/mahdibland保底, radar/looomix-light限额)
-SOURCE_CAPS = {"proxy-pool": 140, "komeiji6": 50, "mahdibland": 20, "radar": 5,
+SOURCE_CAPS = {"proxy-pool": 180, "komeiji6": 70, "mahdibland": 30, "radar": 5,
                "looomix-light": 5, "anaer": 5, "zhuhai": 15, "passionsu": 15, "haiwanai": 15}  # v46: 慢/零产出源降配额, zhuhai加配额
 if BIG:  # 大池子全量: proxy-pool全量942等尽量全拉
     SOURCE_CAPS = {"proxy-pool": 1000, "mahdibland": 500, "komeiji6": 200, "passionsu": 200,
@@ -723,13 +723,13 @@ def main():
                 if d:
                     results.append((d, p))
         # v47 两档测速: 一档2500ms可用太少时, 失败的用4000ms再测一轮捞慢节点
-        if not BIG and 0 < len(results) < 15:
+        if not BIG and 0 < len(results) < 25:  # v55: 二档更积极捞慢节点
             _have_ids = {id(p) for _, p in results}
             _failed = [p for p in cands if id(p) not in _have_ids]
             with concurrent.futures.ThreadPoolExecutor(DELAY_THREADS) as ex:
-                _second = [(d, p) for p, d in ex.map(lambda p: delay(p, 4000), _failed) if d]
+                _second = [(d, p) for p, d in ex.map(lambda p: delay(p, 5000), _failed) if d]
             if _second:
-                print(f"延迟二档测速(4000ms)多捞 {len(_second)} 个慢节点")
+                print(f"延迟二档测速(5000ms)多捞 {len(_second)} 个慢节点")
                 results.extend(_second)
         results.sort(key=lambda x: x[0])
         _ok_ids = {id(p) for _, p in results}
@@ -975,7 +975,7 @@ def main():
             _res_now = _res_count()  # 按不同出口IP数住宅, 防同出口凑数被去重打回
             if _res_now < 2:
                 _t_expand = time.time()
-                _deadline = _t_expand + (60 if BIG else 10)
+                _deadline = _t_expand + (60 if BIG else 14)  # v55: 扩搜10->14秒
                 if not BIG:
                     _deadline = min(_deadline, _t_start + 56)
                 _verified_ids = {id(q) for _, q in verified}
@@ -1277,6 +1277,7 @@ def main():
             _claude_cands.append({"name": p["name"], "exit": _exit_ip, "res": res,
                                   "delay": d, "vol": p.get("_vol", 0),
                                   "hist": hist_score(p),
+                                  "real_ok": p.get("_real_ok", 0),
                                   "key": f"{p.get('type')}|{p.get('server')}|{p.get('port')}"})
             print(p["name"], p.get("type"), f"TG✓{tg_ms}ms" if tg else "")
             if tg and tg_ms < 3000 and not old_flag:
@@ -1310,7 +1311,9 @@ def main():
             return ((0 if c["exit"] and c["exit"] == _claude_prev.get("exit") else 1),
                     0 if c["res"] else (1 if c["res"] is None else 2),
                     -c["hist"], c["vol"], c["delay"])
-        _claude_sorted = sorted(_claude_cands, key=_claude_score)
+        _claude_qualified = [c for c in _claude_cands
+                             if c.get("real_ok", 0) >= 2 and c["delay"] < 2000 and c["exit"]]
+        _claude_sorted = sorted(_claude_qualified or _claude_cands, key=_claude_score)
         claude_names = [c["name"] for c in _claude_sorted] or all_names
         if _claude_sorted:
             _pick = _claude_sorted[0]

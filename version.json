@@ -1,11 +1,11 @@
 {
-  "version": 54,
-  "changelog": "v54 固定版地址自愈切回分支+Muse专用组",
+  "version": 55,
+  "changelog": "v55 全力优化: 真通扩围/Muse专用只选双通不超时/扩搜加时",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@1a0e993f5496521a51ea3c6416afcc062bd1435d/pick20.py",
-      "sha256": "a014e31ad16660dfd137d21dbf031393708abf0aafa8f3ed0f791b31eaa9ec91"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "69e012d53480ce2fcc5c7c8a19de8895596e2a60352fa94aae7fb9af9947a02f"
     }
   ]
 }
