@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 60  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 61  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -761,14 +761,19 @@ def main():
         errors = []
         def delay(p, timeout_ms=DELAY_TIMEOUT):
             q = urllib.parse.quote(p["name"], safe="")
-            u = f"{API}/proxies/{q}/delay?url={urllib.parse.quote(TEST_URL, safe='')}&timeout={timeout_ms}"
-            try:
-                with urllib.request.urlopen(u, timeout=timeout_ms / 1000 + 1.5) as r:
-                    return p, json.load(r).get("delay")
-            except Exception as e:
-                if len(errors) < 5:
-                    errors.append(f"{p['name']}: {e}")
-                return p, None
+            # v61 测速目标多路兜底: https目标被挡时换http/cloudflare, 防全失败误判
+            for _tu in (TEST_URL, "http://www.gstatic.com/generate_204",
+                        "https://cp.cloudflare.com/generate_204"):
+                u = f"{API}/proxies/{q}/delay?url={urllib.parse.quote(_tu, safe='')}&timeout={timeout_ms}"
+                try:
+                    with urllib.request.urlopen(u, timeout=timeout_ms / 1000 + 1.5) as r:
+                        _d = json.load(r).get("delay")
+                        if _d:
+                            return p, _d
+                except Exception as e:
+                    if len(errors) < 5:
+                        errors.append(f"{p['name']}: {e}")
+            return p, None
         results = []
         with concurrent.futures.ThreadPoolExecutor(DELAY_THREADS) as ex:
             for p, d in ex.map(delay, cands):
@@ -858,8 +863,10 @@ def main():
             def _check_true(item):
                 d, q = item
                 dl = _delay_api(q, "https://www.gstatic.com/generate_204", 3500)
+                if not dl:
+                    dl = _delay_api(q, "http://www.gstatic.com/generate_204", 3500)  # v61 兜底目标
                 if not dl and q.get("_prev"):
-                    dl = _delay_api(q, "https://www.gstatic.com/generate_204", 3500)
+                    dl = _delay_api(q, "https://cp.cloudflare.com/generate_204", 3500)
                 return (dl or d, q) if dl else None
             verified = []
             with concurrent.futures.ThreadPoolExecutor(32 if BIG else 24) as _ex:
@@ -1465,8 +1472,9 @@ def main():
         _cur_tg = len(tg_names)
         # v48: 质量明显变差不覆盖订阅(真通跌破上轮70%/住宅少1个以上/TG跌破4)
         _rollback = ((not _valid) or (_prev_v >= 10 and _cur_v < _prev_v * 0.7)
-                     or (_prev_res >= 2 and _res_n < _prev_res - 1)
                      or (_prev_tg >= 6 and _cur_tg < 4))
+        if _cur_v >= 10 and _cur_tg >= 4:
+            _rollback = False  # v61 池子+TG够用就不回滚, 防旧订阅抱死
         _streak = _prev_quality.get("rollback_streak", 0)
         if _rollback and _streak >= 2:
             print(f"⚠️ 已连续{_streak}轮回滚, 本轮强制覆盖Gist, 不再抱旧订阅")

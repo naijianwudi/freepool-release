@@ -1,11 +1,11 @@
 {
-  "version": 60,
-  "changelog": "v60 大池首筛+小池沉淀复用+假低延迟剔除",
+  "version": 61,
+  "changelog": "v61 测速目标多路兜底+回滚误伤修复",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@9807e371d0edc9cd06162758faf674308426a67b/pick20.py",
-      "sha256": "a0b7f900d528ba4da3694802a6a9d61c2d68047fcbda8382e0e234d4eb2579dc"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "b0a9ddc3ce7fca705816ae585d9efb46dd322cc443eb49794a40d874ae073360"
     }
   ]
 }
