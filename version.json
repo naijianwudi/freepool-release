@@ -1,11 +1,11 @@
 {
-  "version": 53,
-  "changelog": "v53 更新多镜像两轮重试+Muse专用组",
+  "version": 54,
+  "changelog": "v54 固定版地址自愈切回分支+Muse专用组",
   "files": [
     {
       "path": "pick20.py",
       "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
-      "sha256": "86de5b81fdfb664af14d95aace2c37a767c1abd715d4504613dc2b448293664e"
+      "sha256": "a014e31ad16660dfd137d21dbf031393708abf0aafa8f3ed0f791b31eaa9ec91"
     }
   ]
 }

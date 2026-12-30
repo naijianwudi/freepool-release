@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 53  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 54  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -89,6 +89,17 @@ def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
         print("云更新: config.ini auto_update 已关, 跳过")
         return {"status": "disabled"}
     update_url = cfg.get("update", "update_url", fallback="").strip()
+    _pinned = re.match(r"https://cdn\.jsdelivr\.net/gh/([^/]+)/([^/@]+)@[0-9a-f]{40}/(.+)", update_url)
+    if _pinned:
+        _branch_url = f"https://cdn.jsdelivr.net/gh/{_pinned.group(1)}/{_pinned.group(2)}@main/{_pinned.group(3)}"
+        try:
+            _cfg_path = os.path.join(base_dir, "config.ini")
+            _txt = open(_cfg_path, encoding="utf-8").read()
+            open(_cfg_path, "w", encoding="utf-8").write(_txt.replace(update_url, _branch_url))
+            print("云更新: 更新地址已从固定版切回分支版, 以后自动收新版")
+        except Exception:
+            pass
+        update_url = _branch_url
     if not update_url:
         print("云更新: config.ini 未填 update_url, 跳过(填 Gist raw 的 version.json 地址即可开启; 小站有JS验证, 脚本直连拉不到, 不能填小站地址)")
         return {"status": "no_url"}
