@@ -1,11 +1,11 @@
 {
-  "version": 67,
-  "changelog": "v67 重名全局唯一+更新下载放宽重试",
+  "version": 68,
+  "changelog": "v68 瘦身压缩版 云更新下载快防超时",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@fbcc1dae366077b14b3e2ede7b511f9e60bb4c95/pick20.py",
-      "sha256": "62bc0ddfd8c987eb5717c73b5bb1d844c842de3bec0e1ffa4d478e128e5b38bb"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "644b1c03001f7ae0e97af79b22962a584ce6516c08ccdfced19c43f75d33a635"
     }
   ]
 }
