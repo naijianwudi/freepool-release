@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 49  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 50  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -182,7 +182,7 @@ SOURCES = [
 KEEP = ["香港", "日本", "新加坡", "韩国", "台湾", "HK", "JP", "SG", "KR", "TW",
         "Hong Kong", "Japan", "Singapore", "Korea", "Taiwan",
         "\U0001F1ED\U0001F1F0", "\U0001F1EF\U0001F1F5", "\U0001F1F8\U0001F1EC", "\U0001F1F0\U0001F1F7", "\U0001F1F9\U0001F1FC"]
-TEST_URL = "http://www.gstatic.com/generate_204"
+TEST_URL = "https://www.gstatic.com/generate_204"  # v50: https真实请求, 防http假低延迟
 # 手机版精简(按手机实跑新增候选砍源): 只留4个高产出源, 其余零/低产出砍掉; 电脑版保持17源
 MOBILE = os.environ.get("MOBILE") == "1"
 BIG = os.environ.get("BIG") == "1" or "--big" in sys.argv  # v39 大池子深度模式, 日常不变
@@ -1036,11 +1036,11 @@ def main():
                     dl = _delay_api(q, "https://www.gstatic.com/generate_204", 3500)
                     if dl: ds.append(dl)
                 q["_vol"] = max(ds) - min(ds)
-                return (min(ds), q)
+                return (int(statistics.median(ds)), q)  # v50: 中位数, 不取最小防假低
             with concurrent.futures.ThreadPoolExecutor(20) as _ex:
                 _head_done = {id(q): (d, q) for d, q in _ex.map(_retest3, _head)}
             verified = [_head_done.get(id(q), (d, q)) for d, q in verified]
-            print("头部复测3次取最小, 波动>500ms的降权:", sum(1 for _, q in verified if q.get("_vol",0) > 500), "个")
+            print("头部复测3次取中位数, 波动>500ms的降权:", sum(1 for _, q in verified if q.get("_vol",0) > 500), "个")
             def _site(item):
                 d, q = item
                 q["_site_ms"] = _delay_api(q, "https://www.google.com/generate_204", 4000)
@@ -1148,6 +1148,33 @@ def main():
                     print("存活/统计保存失败:", e)
             else:
                 print("警告: 真实连通全没过, 保留延迟结果但大概率打不开网页")
+        # v50 最终真实复测: 入选节点逐个经代理打两个https目标, 用中位数当真实延迟排序;
+        # 两个都测不通的剔除, 只通一个的沉底。假低延迟(握手快但打不开网页)排不到前面。
+        if results:
+            _t_real = time.time()
+            def _real_check(item):
+                d, q = item
+                samples = []
+                for _u in ("https://www.gstatic.com/generate_204",
+                           "https://www.google.com/generate_204"):
+                    _dl = _delay_api(q, _u, 3500)
+                    if _dl:
+                        samples.append(_dl)
+                q["_real_ok"] = len(samples)
+                if not samples:
+                    return None
+                real = int(statistics.median(samples + [d]))
+                if len(samples) == 1:
+                    real += 2000  # 只通一个目标, 沉底
+                q["_real_ms"] = real
+                return (real, q)
+            with concurrent.futures.ThreadPoolExecutor(20) as _ex:
+                _checked = [r for r in _ex.map(_real_check, results[:30]) if r]
+            _dropped = len(results[:30]) - len(_checked)
+            if _checked:
+                results = sorted(_checked, key=lambda x: score_node(x[0], x[1]))
+            print(f"[计时] 最终真实复测 {time.time()-_t_real:.1f}秒 剔除假低延迟{_dropped}个, "
+                  f"按真实延迟排序, 最好{results[0][0] if results else '-'}ms")
         _t_pick = time.time()
         # 地区多样性: 每地区最多8个, 取前20
         picked, per, dom_per, exit_per = [], {}, {}, {}
@@ -1185,7 +1212,7 @@ def main():
             p = dict(p)
             for k in ("_tg", "_tg_ms", "_res", "_isp", "_cc", "_exit", "_src", "_prev", "_old",
                       "_res_reason", "_asn", "_ev1", "_ev2", "_bw_ms", "_vol", "_site_ms",
-                      "_res_prev", "_exit_prev", "_res_ts", "_info"):  # v46: 内部字段不进yaml
+                      "_res_prev", "_exit_prev", "_res_ts", "_info", "_real_ms", "_real_ok"):  # v46: 内部字段不进yaml
                 p.pop(k, None)
             tag = ("住宅✓" if res else ("机房" if res is False else "未验证住宅")) \
                 + (" 兜底" if _is_fallback else "") + (" 旧" if old_flag else "")

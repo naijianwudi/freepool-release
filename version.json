@@ -1,11 +1,11 @@
 {
-  "version": 49,
-  "changelog": "v49 云更新多镜像备用(raw拉不到自动切jsDelivr/statically)",
+  "version": 50,
+  "changelog": "v50 真实延迟排序: https多目标复测, 假低延迟剔除/沉底",
   "files": [
     {
       "path": "pick20.py",
       "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
-      "sha256": "1c1449569dbd45f02ce2f013a9d50e1cfa3fe7393c07d2997fe400491672555e"
+      "sha256": "d24b97fcb0f435758b7cfec4d5b64d182593f64a6480e57e76d9551e5222fe01"
     }
   ]
 }
