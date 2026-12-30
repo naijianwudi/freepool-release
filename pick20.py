@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 65  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 66  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -943,7 +943,7 @@ def main():
                 dl = _delay_api(q, "https://t.me/", 3500)  # v52: 5->3.5秒保耗时
                 q["_tg"] = bool(dl); q["_tg_ms"] = dl or 99999
                 return item
-            _tg_items = verified[:24] + [it for it in verified[24:] if it[1].get("_res_prev")]
+            _tg_items = verified[:60]  # v66 TG多测保>=6
             _tg_ids = {id(q) for _, q in _tg_items}
             with concurrent.futures.ThreadPoolExecutor(16) as _ex:
                 _tg_done = {id(q): (d, q) for d, q in _ex.map(_check_tg, _tg_items)}
@@ -1166,7 +1166,7 @@ def main():
                     print(f"  带宽抽测 {_n} 200KB耗时 {_ms if _ms else '失败(不淘汰)'}ms" + (" 太慢降权" if _ms and _ms > 4000 else ""))
             print(f"[计时] 带宽抽测 {time.time()-_t_bw:.1f}秒")
             # v43 头部20复测2次取最小(共3次)+常用站抽测前5
-            _head = [] if _skip_extra else sorted(verified, key=lambda x: x[0])[:12]  # v51: 头部复测封顶12
+            _head = [] if _skip_extra else sorted(verified, key=lambda x: x[0])[:20]  # v66 头部测3次中位扩到20
             def _retest3(item):
                 d, q = item
                 ds = [d]
