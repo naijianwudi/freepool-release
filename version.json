@@ -1,11 +1,11 @@
 {
-  "version": 68,
-  "changelog": "v68 瘦身压缩版 云更新下载快防超时",
+  "version": 69,
+  "changelog": "v69 最终池多留50 超时不进订阅",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@d49083feb70903d4790cd07f353e6eb18dd67f2d/pick20.py",
-      "sha256": "644b1c03001f7ae0e97af79b22962a584ce6516c08ccdfced19c43f75d33a635"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "648385121fe98bbc310c76ce159a7c981e89ff46e8382266c4e8106e8934da9d"
     }
   ]
 }
