@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 50  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 51  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -32,9 +32,10 @@ def _update_fetch(url, timeout=5, max_bytes=2_000_000):
     return b"".join(chunks)
 
 def _looks_like_challenge(data):
-    head = data[:4096].decode("utf-8", "ignore").lower()
-    return ("aes.js" in head or "<html" in head or "<!doctype" in head
-            or "javascript" in head and "enable" in head)
+    head = data[:4096].decode("utf-8", "ignore").lower().lstrip()
+    _aes, _html, _doc = "aes" + ".js", "<" + "html", "<!" + "doctype"
+    return (head.startswith((_doc, _html)) or _aes in head[:512]
+            or ("java" + "script" in head and "enable" in head and head.startswith("<")))
 
 def _mirror_urls(url):
     """v49: raw.githubusercontent.com 有的网络直连被拒, 自动生成备用镜像地址。"""
@@ -926,7 +927,16 @@ def main():
                     q.pop("_info", None)
             def _judge_node(q):
                 _judge_batch([q])
-            _judge_batch(verified)
+            # v51: 真通很多时只判定最快24个+上轮住宅(判定串行查出口最耗时), 其余标未判定不拖总耗时
+            _judge_items = sorted(verified, key=lambda x: x[0])[:24]
+            _judge_ids = {id(q) for _, q in _judge_items}
+            _judge_items += [(d, q) for d, q in verified if q.get("_res_prev") and id(q) not in _judge_ids]
+            for _d, _q in verified:
+                if id(_q) not in {id(q) for _, q in _judge_items}:
+                    _q.setdefault("_res", None); _q.setdefault("_res_reason", "真通多, 本轮未判定")
+                    _q.setdefault("_exit", ""); _q.setdefault("_cc", ""); _q.setdefault("_isp", "")
+                    _q.setdefault("_asn", None); _q.setdefault("_ev1", ""); _q.setdefault("_ev2", "")
+            _judge_batch(_judge_items)
             # v47 住宅扩搜: 先验活再判定。储备池节点没测过延迟, 先批量测延迟挑活的;
             # 主池未真通的是测速已淘汰的, 只作后备。每批打印TCP活/真通/住宅, 预算批次内查截止。
             def _res_count():
@@ -1015,7 +1025,7 @@ def main():
             print(f"[计时] TG+纯净度 {time.time()-_t_tg:.1f}秒")
             # v36 带宽抽测: 真通前5并发下200KB, 超时5秒, 失败不淘汰
             _t_bw = time.time()
-            _skip_extra = (not BIG) and time.time() - _t_start > 50  # v46: 全局截止, 超50秒跳过抽测保交付
+            _skip_extra = (not BIG) and (time.time() - _t_start > 42 or len(verified) > 24)  # v51: 真通多/超时跳过抽测
             if _skip_extra:
                 print("已用超50秒, 跳过带宽抽测/头部复测/常用站抽测, 保总耗时")
             _top5 = [] if _skip_extra else sorted(verified, key=lambda x: score_node(x[0], x[1]))[:10 if BIG else 5]
@@ -1028,7 +1038,7 @@ def main():
                     print(f"  带宽抽测 {_n} 200KB耗时 {_ms if _ms else '失败(不淘汰)'}ms" + (" 太慢降权" if _ms and _ms > 4000 else ""))
             print(f"[计时] 带宽抽测 {time.time()-_t_bw:.1f}秒")
             # v43 头部20复测2次取最小(共3次)+常用站抽测前5
-            _head = [] if _skip_extra else sorted(verified, key=lambda x: x[0])[:20]
+            _head = [] if _skip_extra else sorted(verified, key=lambda x: x[0])[:12]  # v51: 头部复测封顶12
             def _retest3(item):
                 d, q = item
                 ds = [d]
@@ -1169,8 +1179,8 @@ def main():
                 q["_real_ms"] = real
                 return (real, q)
             with concurrent.futures.ThreadPoolExecutor(20) as _ex:
-                _checked = [r for r in _ex.map(_real_check, results[:30]) if r]
-            _dropped = len(results[:30]) - len(_checked)
+                _checked = [r for r in _ex.map(_real_check, results[:20]) if r]  # v51: 封顶20保耗时
+            _dropped = len(results[:20]) - len(_checked)
             if _checked:
                 results = sorted(_checked, key=lambda x: score_node(x[0], x[1]))
             print(f"[计时] 最终真实复测 {time.time()-_t_real:.1f}秒 剔除假低延迟{_dropped}个, "
@@ -1403,7 +1413,7 @@ def upload_ftp():
             req = urllib.request.Request(url, headers={"User-Agent": "clash.meta"})
             with urllib.request.urlopen(req, timeout=20) as r:
                 body = r.read().decode("utf-8", "ignore")
-            if "aes.js" in body or body.lstrip().lower().startswith("<html"):
+            if "aes" + ".js" in body or body.lstrip().lower().startswith("<" + "html"):
                 print("诊断: 小站返回的是 JS 验证页(浏览器能过, FlClash 不能执行 JS, 所以报 yaml 解析错)。")
                 print("这不是目录/文件名问题, 改名和 .htaccess 都绕不过主机层验证。文件本身已上传成功。")
                 print("解决办法见说明.txt 的【v4 换托管】: 本地导入 / GitHub Gist / Cloudflare。")

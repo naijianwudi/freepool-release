@@ -1,11 +1,11 @@
 {
-  "version": 50,
-  "changelog": "v50 真实延迟排序: https多目标复测, 假低延迟剔除/沉底",
+  "version": 51,
+  "changelog": "v51 修JS验证页误判(源码自触发)+总耗时封顶",
   "files": [
     {
       "path": "pick20.py",
       "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
-      "sha256": "d24b97fcb0f435758b7cfec4d5b64d182593f64a6480e57e76d9551e5222fe01"
+      "sha256": "b5df5e537a46b8c6864645e21bdeaa18075ae31d77614c4eb274aca49207f7d1"
     }
   ]
 }
