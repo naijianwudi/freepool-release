@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@f4c6015d83494ab8525446dd46151ce179252711/pick20.py",
       "sha256": "a2a5a9ec1e067069295b19ae8d0cc381fa77cbcffd55edcac2817c74f2830ff7"
     }
   ]
