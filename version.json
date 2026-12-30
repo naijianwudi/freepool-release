@@ -1,11 +1,11 @@
 {
-  "version": 66,
-  "changelog": "v66 全优化 TG多测 头部中位 质量慢筛",
+  "version": 67,
+  "changelog": "v67 重名全局唯一+更新下载放宽重试",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@a4ec37407eabfa0414624a23741e2e70ce9de173/pick20.py",
-      "sha256": "30d1572625560ed7034a86fc46ebd735c42bfa9b6b2ca610531829644ba07e36"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "62bc0ddfd8c987eb5717c73b5bb1d844c842de3bec0e1ffa4d478e128e5b38bb"
     }
   ]
 }

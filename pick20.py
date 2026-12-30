@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 66  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 67  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -141,7 +141,7 @@ def check_cloud_update(base_dir=".", fetcher=None, environ=None, restart=True):
             return {"status": "failed", "reason": f"bad_path:{path}"}
         url = urllib.parse.urljoin(update_url, str(item.get("url", "")))
         try:
-            data = _fetch_any(fetcher, url, timeout=10)  # v49: 下载也走镜像备用
+            data = _fetch_any(fetcher, url, timeout=30)  # v67 下载多镜像重试放宽  # v49: 下载也走镜像备用
         except Exception as e:
             print(f"云更新: 下载 {path} 失败({e}), 整批放弃, 继续用 v{VERSION} 跑")
             return {"status": "failed", "reason": f"download_failed:{path}"}
@@ -758,16 +758,16 @@ def main():
     print(f"候选共 {len(cands)} 个, 开始测延迟..." + (" [大池子模式 预计3-5分钟, 手机会发热, 建议插电跑]" if BIG else ""))
 
     # v65 反思修复: 重名节点会让mihomo配置非法直接退出->测速接口拒连全灭; 先唯一化名字+清洗字段
-    _name_seen = {}
+    _name_seen = set()
     for _p in cands + _res_reserve:
         _p["port"] = int(_p.get("port") or 0)
         _p["server"] = str(_p.get("server") or "")
         _nm = str(_p.get("name") or "node")
-        if _nm in _name_seen:
-            _name_seen[_nm] += 1
-            _nm = f"{_nm}#{_name_seen[_nm]}"
-        else:
-            _name_seen[_nm] = 1
+        _base, _i = _nm, 1
+        while _nm in _name_seen:  # v67 全局唯一, 防源自带#5撞名
+            _i += 1
+            _nm = f"{_base}#{_i}"
+        _name_seen.add(_nm)
         _p["name"] = _nm
     cands = [p for p in cands if p["server"] and 0 < p["port"] < 65536]
     cfg = {"mixed-port": 17890, "allow-lan": False, "mode": "rule", "log-level": "error",
