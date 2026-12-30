@@ -1,11 +1,11 @@
 {
-  "version": 64,
-  "changelog": "v64 质量优先慢筛 只留TG通真能用",
+  "version": 65,
+  "changelog": "v65 修mihomo重名退出致测速拒连+接口诊断",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@ab302c0229feffdd3412944e2419bc8664dfb03e/pick20.py",
-      "sha256": "ffdb5417c6e4b617f5d94b248284902410405c1d3ac01188d2116573ea74f195"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "08378709d93f442fd0d36ae350c749279ddc5a247ea576f8b4ba7aa836173c3d"
     }
   ]
 }

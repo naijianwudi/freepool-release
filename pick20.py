@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 64  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 65  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -757,6 +757,19 @@ def main():
     print("候选地区分布:", dict(Counter(p["name"].split("·")[0][:2] for p in cands)))
     print(f"候选共 {len(cands)} 个, 开始测延迟..." + (" [大池子模式 预计3-5分钟, 手机会发热, 建议插电跑]" if BIG else ""))
 
+    # v65 反思修复: 重名节点会让mihomo配置非法直接退出->测速接口拒连全灭; 先唯一化名字+清洗字段
+    _name_seen = {}
+    for _p in cands + _res_reserve:
+        _p["port"] = int(_p.get("port") or 0)
+        _p["server"] = str(_p.get("server") or "")
+        _nm = str(_p.get("name") or "node")
+        if _nm in _name_seen:
+            _name_seen[_nm] += 1
+            _nm = f"{_nm}#{_name_seen[_nm]}"
+        else:
+            _name_seen[_nm] = 1
+        _p["name"] = _nm
+    cands = [p for p in cands if p["server"] and 0 < p["port"] < 65536]
     cfg = {"mixed-port": 17890, "allow-lan": False, "mode": "rule", "log-level": "error",
            "external-controller": "127.0.0.1:19090", "proxies": cands + _res_reserve,
            "proxy-groups": [{"name": "AUTO", "type": "select",
@@ -764,14 +777,24 @@ def main():
            "rules": ["MATCH,AUTO"]}
     open("test-config.yaml", "w", encoding="utf-8").write(
         yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    _mihomo_log = open("mihomo.log", "wb")
     proc = subprocess.Popen([mihomo, "-f", "test-config.yaml", "-d", "."],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=_mihomo_log, stderr=_mihomo_log)  # v65 不再吞错误日志
     try:
-        for _ in range(50):
+        _api_ok = False
+        for _ in range(100):  # v65 慢等接口起来, 最多30秒
+            if getattr(proc, "poll", lambda: None)() is not None:
+                print(f"诊断: mihomo已退出(码{proc.returncode}), 看 mihomo.log 尾部:")
+                try:
+                    print(open("mihomo.log", encoding="utf-8", errors="ignore").read()[-1500:])
+                except Exception:
+                    pass
+                break
             try:
-                urllib.request.urlopen(API + "/version", timeout=2); break
+                urllib.request.urlopen(API + "/version", timeout=2); _api_ok = True; break
             except Exception:
                 time.sleep(0.3)
+        print(f"测速接口诊断: {'正常' if _api_ok else '没起来, 本轮测速会全失败'}")
         errors = []
         def delay(p, timeout_ms=DELAY_TIMEOUT):
             q = urllib.parse.quote(p["name"], safe="")
