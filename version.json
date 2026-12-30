@@ -1,11 +1,11 @@
 {
-  "version": 55,
-  "changelog": "v55 全力优化: 真通扩围/Muse专用只选双通不超时/扩搜加时",
+  "version": 56,
+  "changelog": "v56 monosans新源+单源上限+住宅近失池",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@4a73821bd0c27e0f170bfd14a94f3c1174485e15/pick20.py",
-      "sha256": "69e012d53480ce2fcc5c7c8a19de8895596e2a60352fa94aae7fb9af9947a02f"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "f1b6938c892abc3844ab3fbcd1128c860edf6a7214596d538cdd90dd61e50a67"
     }
   ]
 }

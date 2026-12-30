@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 55  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 56  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -193,6 +193,7 @@ SOURCES = [
     ("zhuhai", "https://raw.githubusercontent.com/zhuhaiuk/free-nodes/main/clash_config.yaml"),
     ("passionsu", "https://raw.githubusercontent.com/passionsu-su/free-nodes/main/clashmi/clashmi.yaml"),
     ("haiwanai", "https://raw.githubusercontent.com/haiwanai/free-nodes/main/sub.yaml"),
+    ("monosans", "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies.json"),
 ]
 KEEP = ["香港", "日本", "新加坡", "韩国", "台湾", "HK", "JP", "SG", "KR", "TW",
         "Hong Kong", "Japan", "Singapore", "Korea", "Taiwan",
@@ -201,7 +202,7 @@ TEST_URL = "https://www.gstatic.com/generate_204"  # v50: https真实请求, 防
 # 手机版精简(按手机实跑新增候选砍源): 只留4个高产出源, 其余零/低产出砍掉; 电脑版保持17源
 MOBILE = os.environ.get("MOBILE") == "1"
 BIG = os.environ.get("BIG") == "1" or "--big" in sys.argv  # v39 大池子深度模式, 日常不变
-MOBILE_SOURCES = {"proxy-pool", "komeiji6", "radar", "mahdibland", "looomix-light", "zhuhai"}  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
+MOBILE_SOURCES = {"proxy-pool", "komeiji6", "radar", "mahdibland", "looomix-light", "zhuhai", "monosans"}  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
 UDP_TYPES = {"vless", "vmess", "hysteria2", "hysteria", "tuic", "trojan", "ss", "anytls"}
 CAND_CAP = 1500 if BIG else 260  # v55
 PER_SOURCE_CAP = 150 if MOBILE else 100000
@@ -213,7 +214,7 @@ MIRRORS = ["https://gh-proxy.com/", "https://ghfast.top/", "https://mirror.ghpro
 
 # v27: 源基础配额(按历史产出: proxy-pool/komeiji6/mahdibland保底, radar/looomix-light限额)
 SOURCE_CAPS = {"proxy-pool": 180, "komeiji6": 70, "mahdibland": 30, "radar": 5,
-               "looomix-light": 5, "anaer": 5, "zhuhai": 15, "passionsu": 15, "haiwanai": 15}  # v46: 慢/零产出源降配额, zhuhai加配额
+               "looomix-light": 5, "anaer": 5, "zhuhai": 15, "passionsu": 15, "haiwanai": 15, "monosans": 60}  # v46: 慢/零产出源降配额, zhuhai加配额
 if BIG:  # 大池子全量: proxy-pool全量942等尽量全拉
     SOURCE_CAPS = {"proxy-pool": 1000, "mahdibland": 500, "komeiji6": 200, "passionsu": 200,
                    "haiwanai": 200, "radar": 100, "looomix-light": 200, "anaer": 100, "zhuhai": 100}
@@ -418,7 +419,24 @@ def fetch(url, budget=8):
                     if not _chunk:
                         break
                     _chunks.append(_chunk)
-                return yaml.safe_load(b"".join(_chunks).decode("utf-8", "ignore")) or {}
+                _doc = yaml.safe_load(b"".join(_chunks).decode("utf-8", "ignore")) or {}
+                if isinstance(_doc, list):  # v56 monosans: JSON列表转proxies, 带元数据预筛
+                    _proxies = []
+                    for _e in _doc:
+                        if not isinstance(_e, dict):
+                            continue
+                        _proto = str(_e.get("protocol", "")).lower()
+                        if _proto not in ("socks5", "http"):
+                            continue
+                        _geo = _e.get("geolocation") or {}
+                        _cc = str(_geo.get("country_code") or _geo.get("country") or "")
+                        _asn = _e.get("asn") or {}
+                        _org = str(_asn.get("autonomous_system_organization") or "")
+                        _proxies.append({"name": f"{_cc} {_org}".strip() or "monosans",
+                                         "type": _proto, "server": _e.get("host"),
+                                         "port": _e.get("port"), "udp": True})
+                    return {"proxies": _proxies}
+                return _doc
         except Exception as e:
             last = e
     raise last or TimeoutError("拉源超8秒")
@@ -1218,7 +1236,7 @@ def main():
                   f"按真实延迟排序, 最好{results[0][0] if results else '-'}ms")
         _t_pick = time.time()
         # 地区多样性: 每地区最多8个, 取前20
-        picked, per, dom_per, exit_per = [], {}, {}, {}
+        picked, per, dom_per, exit_per, src_per = [], {}, {}, {}, {}
         _exit_dedup = [0]
         for d, p in results:
             region = p.get("_cc") or next((k for k in KEEP if k in p["name"]), "?")
@@ -1228,10 +1246,13 @@ def main():
             if dom_per.get(dom, 0) >= (3 if BIG else 2) and not p.get('_res'):  # v33住宅豁免 v40大池子3
                 continue
             ex = p.get("_exit") or ""
+            if src_per.get(p.get("_src"), 0) >= 12 and not p.get('_res'):
+                continue  # v56: 单源占比上限
             if ex and exit_per.get(ex, 0) >= 1:  # v37 同出口只留评分最高1个
                 _exit_dedup[0] += 1
                 continue
             per[region] = per.get(region, 0) + 1
+            src_per[p.get("_src")] = src_per.get(p.get("_src"), 0) + 1
             dom_per[dom] = dom_per.get(dom, 0) + 1
             if ex:
                 exit_per[ex] = exit_per.get(ex, 0) + 1
@@ -1239,6 +1260,8 @@ def main():
             if len(picked) == 30:
                 break
         out_proxies, tg_list, res_list, unk_list, res_detail = [], [], [], [], []
+        _near_miss = [{"exit": p.get("_exit", ""), "key": f"{p.get('type')}|{p.get('server')}|{p.get('port')}"}
+                      for _, p in picked if p.get("_res") is None]
         _claude_cands = []  # v52: Muse专用候选(稳定安全粘性出口)
         try:
             _claude_prev = json.load(open("claude_sticky.json", encoding="utf-8"))
@@ -1328,6 +1351,12 @@ def main():
         # v33: 自动最快至少5个(全部真通按评分序, url-test自动选最快)
         tg_names = tg_names or all_names
         res_names = res_names or all_names
+        try:
+            _near = _near_miss
+            json.dump(_near, open("near_miss.json", "w", encoding="utf-8"), ensure_ascii=False)
+            print(f"住宅近失池(未知待复检) {len(_near)} 个")
+        except Exception:
+            pass
         print(f"出口去重剔除 {_exit_dedup[0]} 个")
         print(f"分组数量: 全部{len(all_names)} 自动最快{len(auto_names)} 住宅纯净{len(res_names)} TG{len(tg_names)}")
         out = {"mixed-port": 7890, "allow-lan": False, "mode": "rule", "log-level": "warning",
