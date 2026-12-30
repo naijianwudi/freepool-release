@@ -5,7 +5,7 @@ import subprocess, sys, time, json, statistics, urllib.request, urllib.parse, co
 import hashlib, shutil, tempfile, re
 import yaml
 
-VERSION = 62  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
+VERSION = 63  # v48: 历史真通率排候选(带衰减)/源配额滚动产出/质量变差不覆盖/跑前配置体检
 # 云更新绝不覆盖的文件: 配置(含token)与状态/缓存/回滚基准
 PROTECTED_FILES = {"config.ini", "last_alive.json", "source_stats.json",
                    "source_cache.json", "purity_cache.json", "node_history.json",
@@ -200,6 +200,8 @@ SOURCES = [
     ("passionsu", "https://raw.githubusercontent.com/passionsu-su/free-nodes/main/clashmi/clashmi.yaml"),
     ("haiwanai", "https://raw.githubusercontent.com/haiwanai/free-nodes/main/sub.yaml"),
     ("monosans", "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies.json"),
+    ("lemonnova", "https://raw.githubusercontent.com/lemonnova/free-clash-nodes/main/clash.yaml"),
+    ("proxifly", "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/socks5/data.json"),
 ]
 KEEP = ["香港", "日本", "新加坡", "韩国", "台湾", "HK", "JP", "SG", "KR", "TW",
         "Hong Kong", "Japan", "Singapore", "Korea", "Taiwan",
@@ -208,7 +210,7 @@ TEST_URL = "https://www.gstatic.com/generate_204"  # v50: https真实请求, 防
 # 手机版精简(按手机实跑新增候选砍源): 只留4个高产出源, 其余零/低产出砍掉; 电脑版保持17源
 MOBILE = os.environ.get("MOBILE") == "1"
 BIG = os.environ.get("BIG") == "1" or "--big" in sys.argv  # v39 大池子深度模式, 日常不变
-MOBILE_SOURCES = {"proxy-pool", "komeiji6", "radar", "mahdibland", "looomix-light", "zhuhai", "monosans"}  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
+MOBILE_SOURCES = {"proxy-pool", "komeiji6", "mahdibland", "monosans", "lemonnova", "proxifly", "passionsu", "haiwanai"}  # v63 重新选池  # v46: zhuhai解协议过滤, 不然28个全被砍新增0
 UDP_TYPES = {"vless", "vmess", "hysteria2", "hysteria", "tuic", "trojan", "ss", "anytls"}
 CAND_CAP = 1500 if BIG else 400  # v60 大池首筛扩候选
 PER_SOURCE_CAP = 150 if MOBILE else 100000
@@ -220,7 +222,7 @@ MIRRORS = ["https://gh-proxy.com/", "https://ghfast.top/", "https://mirror.ghpro
 
 # v27: 源基础配额(按历史产出: proxy-pool/komeiji6/mahdibland保底, radar/looomix-light限额)
 SOURCE_CAPS = {"proxy-pool": 180, "komeiji6": 70, "mahdibland": 30, "radar": 5,
-               "looomix-light": 5, "anaer": 5, "zhuhai": 15, "passionsu": 15, "haiwanai": 15, "monosans": 60}  # v46: 慢/零产出源降配额, zhuhai加配额
+               "looomix-light": 5, "anaer": 5, "zhuhai": 15, "passionsu": 60, "haiwanai": 60, "monosans": 60, "lemonnova": 80, "proxifly": 100}  # v46: 慢/零产出源降配额, zhuhai加配额
 if BIG:  # 大池子全量: proxy-pool全量942等尽量全拉
     SOURCE_CAPS = {"proxy-pool": 1000, "mahdibland": 500, "komeiji6": 200, "passionsu": 200,
                    "haiwanai": 200, "radar": 100, "looomix-light": 200, "anaer": 100, "zhuhai": 100}
@@ -426,7 +428,20 @@ def fetch(url, budget=8):
                         break
                     _chunks.append(_chunk)
                 _doc = yaml.safe_load(b"".join(_chunks).decode("utf-8", "ignore")) or {}
-                if isinstance(_doc, list):  # v56 monosans: JSON列表转proxies, 带元数据预筛
+                if isinstance(_doc, list) and _doc and isinstance(_doc[0], dict) and "proxy" in _doc[0]:  # v63 proxifly
+                    _proxies = []
+                    for _e in _doc:
+                        _u = urllib.parse.urlparse(str(_e.get("proxy", "")))
+                        if _u.scheme not in ("socks5", "http") or not _u.hostname:
+                            continue
+                        _geo = _e.get("geolocation") or {}
+                        _cc = str(_geo.get("country") or "")
+                        if _cc not in ("HK", "JP", "TW", "KR", "SG"):
+                            continue
+                        _proxies.append({"name": f"{_cc} proxifly", "type": _u.scheme,
+                                         "server": _u.hostname, "port": _u.port, "udp": True})
+                    return {"proxies": _proxies}
+                if isinstance(_doc, list):  # v56 monosans
                     _proxies = []
                     for _e in _doc:
                         if not isinstance(_e, dict):
@@ -590,13 +605,12 @@ def main():
         c = _cache.get(su[0])
         if c:
             print(f"  源 {su[0]} 缓存年龄 {(time.time()-c.get('ts',0))/60:.0f}分钟")
-        if c and not BIG and not _force_refresh and time.time() - c.get("ts", 0) < 600:
+        if c and not BIG and not _force_refresh and time.time() - c.get("ts", 0) < 1800:  # v63 缓存最多30分钟
             print(f"  拉源 {su[0]} 用缓存({len(c['proxies'])}个)")
             return su[0], c["proxies"]
         _h = hist.get(su[0])
         _rounds = _h.get("rounds", []) if isinstance(_h, dict) else ([_h] if _h is not None else [])
-        if (c and not BIG and len(_rounds) >= 3 and all(n == 0 for n in _rounds[-3:])
-                and time.time() - c.get("ts", 0) < 6 * 3600):
+        if False:  # v63 零产出源也强制拉新, 不用旧缓存
             print(f"  源 {su[0]} 近3轮零产出, 本轮降频用缓存({len(c['proxies'])}个)")
             return su[0], c["proxies"]
         _ff = _fetch_fails.get(su[0], {})

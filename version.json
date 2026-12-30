@@ -1,11 +1,11 @@
 {
-  "version": 62,
-  "changelog": "v62 测速目标换t.me可达目标+0ms沉底",
+  "version": 63,
+  "changelog": "v63 重新选池 新源lemonnova/proxifly 强制刷新",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@5bd617ea5f2884999b5f267efb5a5938a77bcfb1/pick20.py",
-      "sha256": "263552f8340d6d441ef4d5ad5d53400de6a4e5ab0b087c5363b47e84e054b0a8"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@main/pick20.py",
+      "sha256": "a2a5a9ec1e067069295b19ae8d0cc381fa77cbcffd55edcac2817c74f2830ff7"
     }
   ]
 }
