@@ -1,11 +1,11 @@
 {
-  "version": 69,
-  "changelog": "v69 最终池多留50 超时不进订阅",
+  "version": 83,
+  "changelog": "v83 质量优先 只留自动最快/TG可用 耗时约8分钟 状态文件容错",
   "files": [
     {
       "path": "pick20.py",
-      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@ce552dec534b9edc7dac3153132d0925c529b5e4/pick20.py",
-      "sha256": "648385121fe98bbc310c76ce159a7c981e89ff46e8382266c4e8106e8934da9d"
+      "url": "https://cdn.jsdelivr.net/gh/naijianwudi/freepool-release@11f2cee5ea72715ec6cf59320b3d042a7ea47ac0/pick20.py",
+      "sha256": "395900979e516d41a7b7ee022acdc9037c205bc3e0e196ff5fabeb99329bea53"
     }
   ]
 }
